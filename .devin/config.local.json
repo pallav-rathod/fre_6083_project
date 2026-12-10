@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Exec(source)",
+      "Exec(brew list)",
+      "Exec(rm)",
+      "Exec(python)",
+      "Exec(pip install)",
+      "Exec(git config)",
+      "Exec(git init)",
+      "Exec(git add)",
+      "Exec(git commit)",
+      "Exec(git remote)",
+      "Exec(git push)",
+      "Exec(wc)",
+      "Exec(python3)",
+      "Exec(mv)",
+      "Exec(git reset)",
+      "Exec(cat)",
+      "Exec(git checkout)",
+      "Exec(cp)"
+    ]
+  }
+}
