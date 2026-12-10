@@ -1,8 +1,10 @@
 """Step 2: Build the AAPL daily return series aligned to option quote dates.
 
-Uses the adjusted daily prices from the yfinance snapshot. `Adj Close` is
-split- and dividend-adjusted, so log returns computed from it are total
-returns. Each trading day's return r_t = ln(AdjClose_t / AdjClose_{t-1}) is
+Uses the AAPL market history from market inputs (aapl_market_history.parquet)
+which is consistent with the rates/dividends used in IV calculation.
+The yfinance data includes split- and dividend-adjusted close for total returns.
+
+Each trading day's return r_t = ln(AdjClose_t / AdjClose_{t-1}) is
 stamped with its calendar date.
 
 Alignment convention: options are quoted at ~16:00 ET, essentially at the
@@ -19,34 +21,34 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT = ROOT / "data" / "snapshots" / "2026-12-10T150111427270Z"
-PRICES = SNAPSHOT / "aapl_daily_adjusted.parquet"
-OUT_DIR = ROOT / "data" / "processed"
-OUT = OUT_DIR / "returns_daily.parquet"
+PROC = ROOT / "data" / "processed"
+STOCK = PROC / "aapl_market_history.parquet"
+OUT = PROC / "returns_daily.parquet"
 
 
 def main() -> None:
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    PROC.mkdir(parents=True, exist_ok=True)
 
-    px = pd.read_parquet(PRICES)
-    px.index.name = "Date"
+    # Load stock history from market inputs (consistent with IV calculation)
+    px = pd.read_parquet(STOCK)
+    px.index.name = "date"
     px = px.reset_index()
-    px["date"] = pd.to_datetime(px["Date"]).dt.date
+    px["date"] = pd.to_datetime(px["date"]).dt.date
     px = px.sort_values("date").reset_index(drop=True)
 
     # Total-return log returns from dividend/split-adjusted close.
-    px["log_ret"] = np.log(px["Adj Close"] / px["Adj Close"].shift(1))
-    px["ret"] = px["Adj Close"].pct_change()
+    px["log_ret"] = np.log(px["Close"] / px["Close"].shift(1))
+    px["ret"] = px["Close"].pct_change()
 
-    rets = px[["date", "Open", "High", "Low", "Close", "Adj Close",
-               "Volume", "Dividends", "Stock Splits", "log_ret", "ret"]].copy()
+    rets = px[["date", "Open", "High", "Low", "Close", "Volume",
+               "Dividends", "Stock Splits", "log_ret", "ret"]].copy()
     rets.to_parquet(OUT, index=False)
     print(f"Wrote {OUT}: {len(rets):,} trading days "
           f"({rets['date'].min()} -> {rets['date'].max()})")
 
     # --- Alignment check against option quote dates ---
     opts = pd.read_parquet(
-        OUT_DIR / "options_clean.parquet",
+        PROC / "options_clean.parquet",
         columns=["quote_date"],
     ).drop_duplicates()
     px_dates = set(rets["date"])

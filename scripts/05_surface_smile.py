@@ -1,4 +1,4 @@
-"""Step 5: Implied-volatility surface, smile/skew, and market-regime analysis.
+"""Step 5: Implied-volatility surface, smile/skew, and market-regime analysis (ENHANCED).
 
 Uses our computed IV (`iv_calc`, status 'ok') on OTM options only (ITM IV is
 unidentifiable/noise). Produces figures under results/figures/:
@@ -9,11 +9,16 @@ unidentifiable/noise). Produces figures under results/figures/:
 4. skew_timeseries.png      - daily ATM IV + put-wing skew, VIX overlay
 5. regime_smiles.png        - average smile in high- vs low-VIX regimes
 
+ENHANCEMENTS from previous branch:
+- Curvature metric: (IV_90 + IV_110) / 2 - IV_100 (measures smile convexity)
+- Curvature saved to daily skew series for further analysis
+
 Definitions:
 - mny = ln(K/S): negative = put side (K<S), positive = call side (K>S)
 - OTM row: call with K>S, put with K<S
 - ATM: |mny| <= 0.02 ; wings: 0.08 <= |mny| <= 0.25
 - skew = mean IV of OTM puts in put wing minus ATM IV (equity skew > 0)
+- curvature = (IV_90 + IV_110) / 2 - IV_100 (positive = convex smile)
 """
 from pathlib import Path
 
@@ -146,7 +151,7 @@ def fig_term_structure(df: pd.DataFrame) -> None:
 
 
 def daily_skew_series(df: pd.DataFrame) -> pd.DataFrame:
-    """Per-date ATM IV and put-wing skew for ~30 DTE options."""
+    """Per-date ATM IV, put-wing skew, and curvature for ~30 DTE options."""
     band = df[df["otm"] & df["dte"].between(25, 45)]
     atm = (band[band["mny"].abs() <= 0.02]
            .groupby("quote_date")["iv_calc"].mean().rename("atm_iv"))
@@ -154,9 +159,19 @@ def daily_skew_series(df: pd.DataFrame) -> pd.DataFrame:
                 .groupby("quote_date")["iv_calc"].mean().rename("put_wing_iv"))
     call_wing = (band[(band["mny"] >= 0.08) & (band["mny"] <= 0.25)]
                  .groupby("quote_date")["iv_calc"].mean().rename("call_wing_iv"))
-    out = pd.concat([atm, put_wing, call_wing], axis=1).dropna()
+
+    # Curvature: (IV_90 + IV_110) / 2 - IV_100
+    iv_90 = (band[(band["mny"] >= -0.12) & (band["mny"] <= -0.08)]
+             .groupby("quote_date")["iv_calc"].mean().rename("iv_90"))
+    iv_100 = (band[band["mny"].abs() <= 0.02]
+              .groupby("quote_date")["iv_calc"].mean().rename("iv_100"))
+    iv_110 = (band[(band["mny"] >= 0.08) & (band["mny"] <= 0.12)]
+              .groupby("quote_date")["iv_calc"].mean().rename("iv_110"))
+
+    out = pd.concat([atm, put_wing, call_wing, iv_90, iv_100, iv_110], axis=1).dropna()
     out["skew_put"] = out["put_wing_iv"] - out["atm_iv"]
     out["skew_call"] = out["call_wing_iv"] - out["atm_iv"]
+    out["curvature"] = (out["iv_90"] + out["iv_110"]) / 2 - out["iv_100"]
     return out.reset_index()
 
 
@@ -180,13 +195,15 @@ def fig_skew_timeseries(skew: pd.DataFrame, vix: pd.Series) -> None:
     ax1.set_ylabel("Volatility (%)")
     ax1.legend(loc="upper left", fontsize=8)
     ax1.grid(alpha=0.3)
-    ax1.set_title("AAPL ATM IV vs VIX, and volatility skew over time")
+    ax1.set_title("AAPL ATM IV vs VIX, and volatility skew/curvature over time")
     ax2.plot(pd.to_datetime(s["quote_date"]), s["skew_put"] * 100, lw=0.8,
              label="put-wing skew (IV_put_wing - ATM)", color="tab:green")
     ax2.plot(pd.to_datetime(s["quote_date"]), s["skew_call"] * 100, lw=0.8,
              label="call-wing skew", color="tab:orange")
+    ax2.plot(pd.to_datetime(s["quote_date"]), s["curvature"] * 100, lw=0.8,
+             label="curvature ((IV_90+IV_110)/2 - IV_100)", color="tab:purple", linestyle="--")
     ax2.axhline(0, color="grey", lw=0.5)
-    ax2.set_ylabel("Skew (vol pts)")
+    ax2.set_ylabel("Skew/Curvature (vol pts)")
     ax2.legend(loc="upper left", fontsize=8)
     ax2.grid(alpha=0.3)
     fig.tight_layout()
@@ -233,6 +250,8 @@ def main() -> None:
     skew = daily_skew_series(df)
     skew.to_parquet(PROC / "iv_skew_daily.parquet", index=False)
     print(f"daily skew series: {len(skew):,} dates")
+    print(f"  Curvature stats: mean={skew['curvature'].mean()*100:.2f} vol pts, "
+          f"median={skew['curvature'].median()*100:.2f} vol pts")
 
     vix = load_vix()
     fig_skew_timeseries(skew, vix)
