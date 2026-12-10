@@ -1,0 +1,15 @@
+,0
+n_days,1811.0
+mean_iv_atm,0.2785
+mean_rv20d,0.2713
+mean_ewma,0.2778
+mean_fwd_rv21d,0.2718
+mean_spread_iv_fwd,0.0068
+median_spread_iv_fwd,0.0238
+std_spread_iv_fwd,0.1007
+pct_days_iv_gt_fwd,0.6273
+corr_iv_fwd,0.636
+corr_iv_rv20,0.7432
+corr_iv_ewma,0.7727
+corr_rv20_fwd,0.4955
+corr_ewma_fwd,0.49
